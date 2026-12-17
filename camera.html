@@ -180,7 +180,7 @@
     var selfieLeft = (selfieTaken || selfie) ? 0 : 1;
     count.textContent = (left === 0 && selfieLeft === 0)
       ? 'ถ่ายครบแล้ว'
-      : 'ถ่ายได้อีก: สินค้า ' + left + ' · Selfie ' + selfieLeft;
+      : 'สินค้าเหลือ ' + left + ' รูป · Selfie ' + (selfieLeft ? 'ยังไม่ได้ถ่าย' : 'ถ่ายแล้ว ✓');
   }
   function addThumb(src, isSelfie, onDelete) {
     var d = document.createElement('div');
