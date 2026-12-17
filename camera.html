@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>กล้องสำรวจตลาด</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, "Sarabun", sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; height: 100dvh; }
+  #stage { position: relative; flex: 1; min-height: 0; background: #000; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+         text-align: center; padding: 24px; background: rgba(0,0,0,.85); line-height: 1.6; }
+  #strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px; background: #111; min-height: 78px; }
+  .thumb { position: relative; flex: 0 0 auto; }
+  .thumb img { height: 64px; border-radius: 6px; border: 3px solid #fff; display: block; }
+  .thumb.selfie img { border-color: #facc15; }
+  .thumb b { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: 11px; color: #000; background: #fff; }
+  .thumb.selfie b { background: #facc15; }
+  .thumb button { position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border: 0; border-radius: 50%;
+                  background: #dc2626; color: #fff; font-size: 14px; line-height: 22px; padding: 0; }
+  #bar { display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: #0b1220; align-items: center; }
+  button.act { border: 0; border-radius: 12px; padding: 14px 10px; font-size: 15px; font-weight: 700; flex: 1; }
+  #shotProduct { background: #fff; color: #000; }
+  #shotSelfie { background: #facc15; color: #000; }
+  #send { background: #16a34a; color: #fff; }
+  #flip { flex: 0 0 auto; background: #1e293b; color: #fff; padding: 14px; }
+  button:disabled { opacity: .4; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  #count { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.55); padding: 4px 10px; border-radius: 10px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <video id="v" autoplay playsinline muted></video>
+    <div id="count"></div>
+    <div id="flash"></div>
+    <div id="msg"></div>
+  </div>
+  <div id="strip"></div>
+  <div id="bar">
+    <button class="act" id="flip" title="สลับกล้อง">⟲</button>
+    <button class="act" id="shotProduct">ถ่ายรูปสินค้า</button>
+    <button class="act" id="shotSelfie">Selfie หน้าร้าน</button>
+    <button class="act" id="send" disabled>ส่งรูปกลับ</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // รับข้อความเฉพาะจากหน้า Apps Script (โดเมน *.googleusercontent.com)
+  var ALLOWED_PARENT = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/;
+  var MAX_EDGE = 1280;
+  var QUALITY = 0.8;
+
+  var v = document.getElementById('v');
+  var msg = document.getElementById('msg');
+  var strip = document.getElementById('strip');
+  var count = document.getElementById('count');
+  var btnProduct = document.getElementById('shotProduct');
+  var btnSelfie = document.getElementById('shotSelfie');
+  var btnSend = document.getElementById('send');
+  var btnFlip = document.getElementById('flip');
+
+  var parentOrigin = null;   // ตั้งค่าเมื่อได้รับ init จากหน้าที่เปิดเรา
+  var maxProduct = 10;
+  var selfieTaken = false;   // มี selfie อยู่แล้วในหน้าหลัก
+  var products = [];
+  var selfie = null;
+  var facing = 'environment';
+  var stream = null;
+
+  function showMsg(text) { msg.textContent = text; msg.style.display = 'flex'; }
+  function hideMsg() { msg.style.display = 'none'; }
+
+  if (!window.opener) {
+    showMsg('กรุณาเปิดหน้านี้จากปุ่ม "เปิดกล้องถ่ายต่อเนื่อง" ในระบบสำรวจตลาด');
+    return;
+  }
+
+  // ---- handshake: ขอ init จากหน้าที่เปิดเรา ----
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.opener || !ALLOWED_PARENT.test(e.origin)) return;
+    var m = e.data || {};
+    if (m.type !== 'init') return;
+    parentOrigin = e.origin;
+    maxProduct = Math.max(0, Math.min(10, Number(m.maxProduct) || 0));
+    selfieTaken = !!m.selfieTaken;
+    refresh();
+    startCamera();
+  });
+  window.opener.postMessage({ type: 'ready' }, '*'); // ไม่มีข้อมูลสำคัญ
+
+  setTimeout(function () {
+    if (!parentOrigin) showMsg('เชื่อมต่อกับหน้าระบบสำรวจตลาดไม่ได้ กรุณาปิดหน้านี้แล้วเปิดใหม่จากระบบ');
+  }, 4000);
+
+  // ---- camera ----
+  async function startCamera() {
+    try {
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing } }, audio: false
+      });
+      v.srcObject = stream;
+      await v.play();
+      hideMsg();
+    } catch (err) {
+      showMsg('ไม่สามารถเปิดกล้องได้: ' + err.message +
+              '\nกรุณาอนุญาตการใช้กล้องของเว็บนี้ในเบราว์เซอร์');
+    }
+  }
+
+  btnFlip.onclick = function () {
+    facing = facing === 'environment' ? 'user' : 'environment';
+    startCamera();
+  };
+
+  function capture() {
+    if (!v.videoWidth) return null;
+    var s = Math.min(1, MAX_EDGE / Math.max(v.videoWidth, v.videoHeight));
+    var c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * s);
+    c.height = Math.round(v.videoHeight * s);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    var f = document.getElementById('flash');
+    f.style.opacity = 1; setTimeout(function () { f.style.opacity = 0; }, 120);
+    return c.toDataURL('image/jpeg', QUALITY);
+  }
+
+  btnProduct.onclick = function () {
+    if (products.length >= maxProduct) return;
+    var d = capture(); if (!d) return;
+    products.push(d); refresh();
+  };
+  btnSelfie.onclick = function () {
+    if (selfie || selfieTaken) return;
+    var d = capture(); if (!d) return;
+    selfie = d; refresh();
+  };
+
+  function refresh() {
+    strip.innerHTML = '';
+    if (selfie) addThumb(selfie, true, function () { selfie = null; refresh(); });
+    products.forEach(function (d, i) {
+      addThumb(d, false, function () { products.splice(i, 1); refresh(); });
+    });
+    btnProduct.disabled = products.length >= maxProduct;
+    btnSelfie.disabled = !!selfie || selfieTaken;
+    btnSend.disabled = products.length + (selfie ? 1 : 0) === 0;
+    count.textContent = 'สินค้า ' + products.length + '/' + maxProduct +
+                        (selfieTaken ? ' · มี Selfie แล้ว' : (selfie ? ' · Selfie ✓' : ''));
+  }
+  function addThumb(src, isSelfie, onDelete) {
+    var d = document.createElement('div');
+    d.className = 'thumb' + (isSelfie ? ' selfie' : '');
+    var img = document.createElement('img'); img.src = src;
+    var b = document.createElement('b'); b.textContent = isSelfie ? 'Selfie' : 'Product';
+    var x = document.createElement('button'); x.textContent = '×'; x.onclick = onDelete;
+    d.appendChild(img); d.appendChild(b); d.appendChild(x);
+    strip.appendChild(d);
+  }
+
+  btnSend.onclick = function () {
+    if (!parentOrigin || !window.opener || window.opener.closed) {
+      showMsg('หน้าระบบสำรวจตลาดถูกปิดไปแล้ว รูปที่ถ่ายไว้ยังไม่ได้ส่ง');
+      return;
+    }
+    window.opener.postMessage({ type: 'photos', products: products, selfie: selfie }, parentOrigin);
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    window.close();
+    // ถ้าเบราว์เซอร์ไม่ยอมปิดให้เอง
+    setTimeout(function () { showMsg('ส่งรูปแล้ว กรุณาปิดหน้านี้เพื่อกลับไปที่ระบบ'); }, 300);
+  };
+
+  refresh();
+})();
+</script>
+</body>
+</html>
