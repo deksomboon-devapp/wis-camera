@@ -5,43 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>กล้องสำรวจตลาด</title>
 <style>
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, "Sarabun", sans-serif; }
   #app { display: flex; flex-direction: column; height: 100%; height: 100dvh; }
+
+  /* กล้อง */
   #stage { position: relative; flex: 1; min-height: 0; background: #000; }
   video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-         text-align: center; padding: 24px; background: rgba(0,0,0,.85); line-height: 1.6; }
-  #strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px; background: #111; min-height: 78px; }
+  #top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between;
+         gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 10px 10px;
+         background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,0)); z-index: 5; }
+  #count { background: rgba(0,0,0,.55); padding: 8px 12px; border-radius: 12px; font-size: 14px; white-space: nowrap; }
+  #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; white-space: pre-line;
+         text-align: center; padding: 24px; background: rgba(0,0,0,.88); line-height: 1.7; z-index: 6; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
+
+  /* รูปที่ถ่ายแล้ว */
+  #strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 10px; background: #111; min-height: 84px; }
+  #strip:empty::before { content: "ยังไม่มีรูป"; color: #64748b; font-size: 14px; align-self: center; }
   .thumb { position: relative; flex: 0 0 auto; }
-  .thumb img { height: 64px; border-radius: 6px; border: 3px solid #fff; display: block; }
+  .thumb img { height: 64px; border-radius: 8px; border: 3px solid #fff; display: block; }
   .thumb.selfie img { border-color: #facc15; }
-  .thumb b { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: 11px; color: #000; background: #fff; }
+  .thumb b { position: absolute; left: 3px; right: 3px; bottom: 3px; text-align: center; font-size: 11px; color: #000; background: #fff; }
   .thumb.selfie b { background: #facc15; }
-  .thumb button { position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border: 0; border-radius: 50%;
-                  background: #dc2626; color: #fff; font-size: 14px; line-height: 22px; padding: 0; }
-  #bar { display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: #0b1220; align-items: center; }
-  button.act { border: 0; border-radius: 12px; padding: 14px 10px; font-size: 15px; font-weight: 700; flex: 1; }
+  .thumb button { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border: 0; border-radius: 50%;
+                  background: #dc2626; color: #fff; font-size: 16px; line-height: 26px; padding: 0; }
+
+  /* ปุ่มทุกปุ่มขนาดเท่ากัน */
+  #bar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: #0b1220; }
+  .act { border: 0; border-radius: 14px; height: 56px; font-size: 16px; font-weight: 700; padding: 0 12px;
+         display: flex; align-items: center; justify-content: center; color: #fff; font-family: inherit; }
   #shotProduct { background: #fff; color: #000; }
   #shotSelfie { background: #facc15; color: #000; }
-  #send { background: #16a34a; color: #fff; }
-  #flip { flex: 0 0 auto; background: #1e293b; color: #fff; padding: 14px; }
+  #send { grid-column: 1 / -1; background: #16a34a; }
+  .glass { background: rgba(30,41,59,.85); height: 44px; font-size: 15px; border-radius: 12px; }
   button:disabled { opacity: .4; }
-  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
-  #count { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.55); padding: 4px 10px; border-radius: 10px; font-size: 13px; }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="stage">
     <video id="v" autoplay playsinline muted></video>
-    <div id="count"></div>
+    <div id="top">
+      <button class="act glass" id="back">← กลับ</button>
+      <div id="count"></div>
+      <button class="act glass" id="flip" aria-label="สลับกล้อง">⟲ สลับ</button>
+    </div>
     <div id="flash"></div>
     <div id="msg"></div>
   </div>
   <div id="strip"></div>
   <div id="bar">
-    <button class="act" id="flip" title="สลับกล้อง">⟲</button>
     <button class="act" id="shotProduct">ถ่ายรูปสินค้า</button>
     <button class="act" id="shotSelfie">Selfie หน้าร้าน</button>
     <button class="act" id="send" disabled>ส่งรูปกลับ</button>
@@ -65,6 +79,7 @@
   var btnSelfie = document.getElementById('shotSelfie');
   var btnSend = document.getElementById('send');
   var btnFlip = document.getElementById('flip');
+  var btnBack = document.getElementById('back');
 
   var parentOrigin = null;   // ตั้งค่าเมื่อได้รับ init จากหน้าที่เปิดเรา
   var maxProduct = 10;
@@ -76,6 +91,15 @@
 
   function showMsg(text) { msg.textContent = text; msg.style.display = 'flex'; }
   function hideMsg() { msg.style.display = 'none'; }
+  function stopStream() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+
+  // ปุ่มกลับ: ใช้ได้เสมอ แม้ยังไม่มีรูปหรือเชื่อมต่อหน้าระบบไม่ได้
+  btnBack.onclick = function () {
+    if ((products.length || selfie) && !confirm('มีรูปที่ยังไม่ได้ส่งกลับ ต้องการออกโดยไม่ส่งใช่ไหม?')) return;
+    stopStream();
+    window.close();
+    setTimeout(function () { showMsg('กรุณาปิดหน้านี้เพื่อกลับไปที่ระบบ'); }, 300);
+  };
 
   if (!window.opener) {
     showMsg('กรุณาเปิดหน้านี้จากปุ่ม "ถ่ายรูปสำรวจตลาด" ในระบบสำรวจตลาด');
@@ -96,13 +120,13 @@
   window.opener.postMessage({ type: 'ready' }, '*'); // ไม่มีข้อมูลสำคัญ
 
   setTimeout(function () {
-    if (!parentOrigin) showMsg('เชื่อมต่อกับหน้าระบบสำรวจตลาดไม่ได้ กรุณาปิดหน้านี้แล้วเปิดใหม่จากระบบ');
+    if (!parentOrigin) showMsg('เชื่อมต่อกับหน้าระบบสำรวจตลาดไม่ได้\nกดปุ่ม "กลับ" แล้วเปิดใหม่จากระบบ');
   }, 4000);
 
   // ---- camera ----
   async function startCamera() {
     try {
-      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stopStream();
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: facing } }, audio: false
       });
@@ -111,7 +135,7 @@
       hideMsg();
     } catch (err) {
       showMsg('ไม่สามารถเปิดกล้องได้: ' + err.message +
-              '\nกรุณาอนุญาตการใช้กล้องของเว็บนี้ในเบราว์เซอร์');
+              '\nกรุณาอนุญาตการใช้กล้องของเว็บนี้ในเบราว์เซอร์ หรือกด "กลับ"');
     }
   }
 
@@ -171,7 +195,7 @@
       return;
     }
     window.opener.postMessage({ type: 'photos', products: products, selfie: selfie }, parentOrigin);
-    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stopStream();
     window.close();
     // ถ้าเบราว์เซอร์ไม่ยอมปิดให้เอง
     setTimeout(function () { showMsg('ส่งรูปแล้ว กรุณาปิดหน้านี้เพื่อกลับไปที่ระบบ'); }, 300);
