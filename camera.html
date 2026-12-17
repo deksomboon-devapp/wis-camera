@@ -176,8 +176,11 @@
     btnProduct.disabled = products.length >= maxProduct;
     btnSelfie.disabled = !!selfie || selfieTaken;
     btnSend.disabled = products.length + (selfie ? 1 : 0) === 0;
-    count.textContent = 'สินค้า ' + products.length + '/' + maxProduct +
-                        (selfieTaken ? ' · มี Selfie แล้ว' : (selfie ? ' · Selfie ✓' : ''));
+    var left = Math.max(0, maxProduct - products.length);
+    var selfieLeft = (selfieTaken || selfie) ? 0 : 1;
+    count.textContent = (left === 0 && selfieLeft === 0)
+      ? 'ถ่ายครบแล้ว'
+      : 'ถ่ายได้อีก: สินค้า ' + left + ' · Selfie ' + selfieLeft;
   }
   function addThumb(src, isSelfie, onDelete) {
     var d = document.createElement('div');
